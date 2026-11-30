@@ -337,6 +337,11 @@ function parseJson(text) {
 
 function reviewViaCli(repo, pr, options) {
   const app = options.app;
+  const head = headSha(repo, pr);
+  if (findCompleted(repo, pr, head, app, options.anyHead) || checkExists(repo, head, app)) {
+    process.stderr.write(`a "${app.check}" review already exists for ${head.slice(0, 7)}; reading it via gh\n`);
+    return reviewViaGh(repo, pr, { ...options, trigger: false });
+  }
   const url = `https://github.com/${repo}/pull/${pr}`;
   const result = spawnSync("arcanist", ["review", url, "--wait", "--json"], {
     encoding: "utf8",
@@ -367,7 +372,7 @@ function reviewViaCli(repo, pr, options) {
     backend: "cli",
     repo,
     pr,
-    headSha: payload.headSha ?? headSha(repo, pr),
+    headSha: payload.headSha ?? head,
     verdict: payload.verdict ?? "unknown",
     headline: blocking ? HOLD_HEADLINE : READY_HEADLINE,
     blocking,
@@ -391,8 +396,13 @@ const runAsScript =
 if (runAsScript) {
   const options = parseArgs(process.argv.slice(2));
   const { repo, pr } = resolvePr(options.pr, options.repo);
-  const backend =
-    options.backend === "auto" ? (options.app === DEFAULT_APP && cliAvailable() ? "cli" : "gh") : options.backend;
+  const backend = !options.trigger
+    ? "gh"
+    : options.backend === "auto"
+      ? options.app === DEFAULT_APP && cliAvailable()
+        ? "cli"
+        : "gh"
+      : options.backend;
   if (backend === "cli" && options.app !== DEFAULT_APP && !process.env.ARCANIST_API_URL) {
     usage("ARCANIST_REVIEW_APP with the cli backend needs ARCANIST_API_URL (and ARCANIST_TOKEN) for that deployment");
   }
