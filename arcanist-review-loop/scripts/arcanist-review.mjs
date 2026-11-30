@@ -273,11 +273,12 @@ function completedCheck(repo, sha, app) {
 
 // The reviewed sha and its conclusion, or null. With anyHead and no check on the current head, the
 // head named in the latest summary comment wins: it survives a rebase, and a stack parent's own
-// check on an ancestor commit never stands in for this PR's review.
+// check on an ancestor commit never stands in for this PR's review. A queued or running check on
+// the current head wins over an earlier head's summary: the caller waits for it.
 function findCompleted(repo, pr, head, app, anyHead) {
   const conclusion = completedCheck(repo, head, app);
   if (conclusion) return { sha: head, conclusion };
-  if (!anyHead) return null;
+  if (!anyHead || checkExists(repo, head, app)) return null;
   const published = summaryFor(repo, pr, app, head, true);
   if (!published) return null;
   return { sha: published.head, conclusion: completedCheck(repo, published.head, app) ?? "published" };
@@ -307,10 +308,10 @@ function reviewViaGh(repo, pr, options) {
   }
   const { sha, conclusion } = done;
   // The summary comment lands right after the check completes; give it a few polls.
-  let summary = summaryFor(repo, pr, app, sha, options.anyHead);
+  let summary = summaryFor(repo, pr, app, sha);
   for (let attempt = 0; !summary && attempt < 6; attempt += 1) {
     sleep(10);
-    summary = summaryFor(repo, pr, app, sha, options.anyHead);
+    summary = summaryFor(repo, pr, app, sha);
   }
   const findings = unresolvedThreads(repo, pr, app.bot);
   const headline = summary?.headline ?? null;
