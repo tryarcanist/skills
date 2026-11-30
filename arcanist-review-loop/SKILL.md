@@ -15,7 +15,7 @@ node <skill-dir>/scripts/arcanist-review.mjs <pr-url|pr-number> [--repo owner/re
 
 Exit 0 means no blocking finding, 1 means a blocking finding, 2 a tool error, 3 a timeout (30 min default). The JSON carries `headSha` (the reviewed commit), `headline`, `blocking`, and `findings[]` with `file`, `line`, `title`, `body`, `blocksMerge`, `threadId`.
 
-Two flags change what "one review" means. `--no-trigger` waits for a review that is already running instead of asking for one: use it right after opening a PR, since Arcanist reviews every new PR on its own. `--any-head` accepts a completed review on an earlier commit of the PR, because a workspace can turn off `Review each push of new commits`; the result's `headSha` says which commit it read. With the trigger on, the script asks for a review only when the head has no `Arcanist review` check yet. A queued or running review is waited on, never requested twice.
+Two flags change what "one review" means. `--no-trigger` waits for a review that is already running instead of asking for one: use it right after opening a PR, since Arcanist reviews every new PR on its own. `--any-head` accepts a completed review on an earlier commit of the PR, because a workspace can turn off `Review each push of new commits`; the result's `headSha` says which commit it read. With `--no-trigger`, the script reads through `gh` even when the CLI is installed, so it never starts a review. With the trigger on, either backend asks for a review only when the head has no `Arcanist review` check yet (and, with `--any-head`, no earlier completed review). A queued or running review is waited on, never requested twice.
 
 ## When to ask for a review
 
