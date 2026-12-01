@@ -8,7 +8,8 @@
 //
 // Output (stdout, one JSON object):
 //   { backend, repo, pr, headSha, verdict, headline, blocking, findings: [{ file, line, title, body, blocksMerge, threadId }] }
-//   A finding the summary lists with no inline thread (anchored outside the diff) has threadId null.
+//   A finding the summary lists with no inline thread (anchored outside the diff) has threadId null;
+//   one on a file the PR deletes also has file and line null.
 // Exit codes: 0 no blocking finding, 1 blocking finding, 2 usage or tool error, 3 timeout.
 //
 // --no-trigger  wait for a review that is already running instead of asking for one.
@@ -232,11 +233,13 @@ function unresolvedThreads(repo, pr, bot) {
     .map(({ resolved, ...finding }) => finding);
 }
 
-const SUMMARY_FINDING =
-  /^\*\*\d+\. (.+?)\*\* \(\[link\]\(https:\/\/github\.com\/[^/]+\/[^/]+\/blob\/[0-9a-f]+\/([^)#]+)(?:#L(\d+))?\)\)$/gm;
+const SUMMARY_FINDING = /^\*\*\d+\. (.+?)\*\*(?: \(\[(link|comment)\]\((https:\/\/github\.com\/[^)]+)\)\))?$/gm;
+const SOURCE_LINK = /^https:\/\/github\.com\/[^/]+\/[^/]+\/blob\/[0-9a-f]+\/([^#]+)(?:#L(\d+))?$/;
 
-// The summary lists every finding as "**N. Title** ([link](.../blob/<sha>/<path>#L<line>))". A finding
-// GitHub cannot pin inline (its line is outside the diff) is only there, so it has no thread.
+// The summary lists every finding as "**N. Title**" followed by one of:
+//   ([link](.../blob/<sha>/<path>#L<line>))  a finding on the head; one off the diff has no inline thread
+//   ([comment](<thread url>))                a finding carried from an earlier head, still open at this one
+//   nothing                                  a finding on a file the PR deletes
 function summaryFindings(body) {
   const entries = [...String(body ?? "").matchAll(SUMMARY_FINDING)];
   return entries.map((entry, index) => {
@@ -245,23 +248,32 @@ function summaryFindings(body) {
     const end = rest.search(/^(### |<details>)/m);
     const text = cleanFindingBody(end === -1 ? rest : rest.slice(0, end));
     const title = entry[1].trim();
+    const source = entry[2] === "link" ? SOURCE_LINK.exec(entry[3]) : null;
     return {
-      file: decodeURIComponent(entry[2]),
-      line: entry[3] ? Number(entry[3]) : null,
+      file: source ? decodeURIComponent(source[1]) : null,
+      line: source?.[2] ? Number(source[2]) : null,
       title,
       body: `**${title}**\n\n${text}`.trim(),
       threadId: null,
+      carried: entry[2] === "comment",
     };
   });
 }
 
-// Unresolved inline threads, then each summary finding no bot thread carries, resolved threads included.
+// Unresolved inline threads, then each summary finding no unresolved thread carries. A resolved thread
+// hides a finding on this head; a carried finding is still open after its thread was resolved.
 function findingsFrom(threads, summaryBody) {
-  const threaded = new Set(threads.map((thread) => thread.title));
-  return [
-    ...threads.filter((thread) => !thread.resolved).map(({ resolved, ...finding }) => finding),
-    ...summaryFindings(summaryBody).filter((finding) => !threaded.has(finding.title)),
-  ];
+  const unresolved = threads.filter((thread) => !thread.resolved).map(({ resolved, ...finding }) => finding);
+  const open = new Set(unresolved.map((thread) => thread.title));
+  const resolved = new Map(threads.filter((thread) => thread.resolved).map((thread) => [thread.title, thread]));
+  const fromSummary = summaryFindings(summaryBody).flatMap(({ carried, ...finding }) => {
+    if (open.has(finding.title)) return [];
+    const thread = resolved.get(finding.title);
+    if (thread === undefined) return [finding];
+    if (!carried) return [];
+    return [{ ...finding, file: thread.file, line: thread.line, threadId: thread.threadId }];
+  });
+  return [...unresolved, ...fromSummary];
 }
 
 function summaryFromComment(comment, app, sha, anyHead) {

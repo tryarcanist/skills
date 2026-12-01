@@ -50,7 +50,7 @@ One writer per branch. While the loop runs, nothing else may push to the PR bran
    - A wrong or non-applicable finding: reply on the thread with the one-line reason and the evidence (a file and line, a command output). Resolve the thread.
    - A nit or a design note: apply it when it makes the code simpler, else reply with why not. Resolve the thread.
 
-   Reply and resolve through `gh`: `gh api graphql -f query='mutation { addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:"<threadId>", body:"<text>"}) { comment { id } } }'` then `resolveReviewThread`. A finding with `threadId: null` has no thread; note it in the PR body instead.
+   Reply and resolve through `gh`: `gh api graphql -f query='mutation { addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:"<threadId>", body:"<text>"}) { comment { id } } }'` then `resolveReviewThread`. A finding with `threadId: null` has no thread; note it in the PR body instead. A finding on a file the PR deletes has `file` and `line` null.
 4. **Repeat guard.** A finding whose title and file already sit in the ledger as fixed in an earlier lap: stop. Report that finding, your earlier fix commit, and Arcanist's new text. Someone must look.
 5. **Commit and push** the fixes to the PR's head branch, one commit per lap, message `Fix Arcanist review findings (lap N)`. Then go to step 1: a fix for a blocking finding always gets a review, and the script asks for one when the workspace did not start it on the push.
 6. **Out of laps.** Report what is still open with file and line, and the last headline.

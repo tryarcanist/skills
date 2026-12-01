@@ -15,8 +15,8 @@ const summary = (entries) =>
     "",
     "### Blocking findings",
     "",
-    ...entries.flatMap(([title, path, line, text], index) => [
-      `**${index + 1}. ${title}** ([link](https://github.com/o/r/blob/${SHA}/${path}#L${line}))`,
+    ...entries.flatMap(([title, path, line, text, link], index) => [
+      `**${index + 1}. ${title}**${link ?? ` ([link](https://github.com/o/r/blob/${SHA}/${path}#L${line}))`}`,
       "",
       text,
       "",
@@ -81,4 +81,42 @@ test("a summary with no findings adds nothing", () => {
     { file: "src/a.ts", line: 10, title: "Only thread", body: "**Only thread**\n\nBody.", threadId: "T_11" },
   ]);
   assert.deepEqual(findingsFrom([], undefined), []);
+});
+
+const COMMENT = " ([comment](https://github.com/o/r/pull/1#discussion_r42))";
+
+test("a finding on a file the PR deletes has no link and comes back with file and line null", () => {
+  const body = summary([["The deleted route still has callers", null, null, "Two jobs import it.", ""]]);
+  assert.deepEqual(findingsFrom([], body), [
+    {
+      file: null,
+      line: null,
+      title: "The deleted route still has callers",
+      body: "**The deleted route still has callers**\n\nTwo jobs import it.",
+      threadId: null,
+    },
+  ]);
+});
+
+test("a carried finding whose thread is resolved comes back with that thread", () => {
+  const body = summary([
+    ["Still broken", null, null, "Still open: the retry still loops. Open since `abc1234`.", COMMENT],
+  ]);
+  assert.deepEqual(findingsFrom([thread("Still broken", { resolved: true })], body), [
+    {
+      file: "src/a.ts",
+      line: 10,
+      title: "Still broken",
+      body: "**Still broken**\n\nStill open: the retry still loops. Open since `abc1234`.",
+      threadId: "T_12",
+    },
+  ]);
+});
+
+test("a carried finding whose thread is open comes back once, from the thread", () => {
+  const body = summary([["Still broken", null, null, "Open since `abc1234`.", COMMENT]]);
+  assert.deepEqual(
+    findingsFrom([thread("Still broken")], body).map((finding) => finding.threadId),
+    ["T_12"],
+  );
 });
