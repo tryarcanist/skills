@@ -8,6 +8,7 @@
 //
 // Output (stdout, one JSON object):
 //   { backend, repo, pr, headSha, verdict, headline, blocking, findings: [{ file, line, title, body, blocksMerge, threadId }] }
+//   A finding the summary lists with no inline thread (anchored outside the diff) has threadId null.
 // Exit codes: 0 no blocking finding, 1 blocking finding, 2 usage or tool error, 3 timeout.
 //
 // --no-trigger  wait for a review that is already running instead of asking for one.
@@ -173,7 +174,7 @@ function botLogin(login) {
   return String(login ?? "").replace(/\[bot\]$/, "");
 }
 
-function unresolvedThreads(repo, pr, bot) {
+function botThreads(repo, pr, bot) {
   const [owner, name] = repo.split("/");
   const query = `
     query($owner: String!, $name: String!, $pr: Int!, $after: String) {
@@ -211,7 +212,7 @@ function unresolvedThreads(repo, pr, bot) {
     after = page.pageInfo.endCursor;
   }
   return threads
-    .filter((thread) => !thread.isResolved && botLogin(thread.comments.nodes[0]?.author?.login) === botLogin(bot))
+    .filter((thread) => botLogin(thread.comments.nodes[0]?.author?.login) === botLogin(bot))
     .map((thread) => {
       const body = cleanFindingBody(thread.comments.nodes[0].body);
       return {
@@ -220,8 +221,47 @@ function unresolvedThreads(repo, pr, bot) {
         title: titleOf(body),
         body,
         threadId: thread.id,
+        resolved: thread.isResolved,
       };
     });
+}
+
+function unresolvedThreads(repo, pr, bot) {
+  return botThreads(repo, pr, bot)
+    .filter((thread) => !thread.resolved)
+    .map(({ resolved, ...finding }) => finding);
+}
+
+const SUMMARY_FINDING =
+  /^\*\*\d+\. (.+?)\*\* \(\[link\]\(https:\/\/github\.com\/[^/]+\/[^/]+\/blob\/[0-9a-f]+\/([^)#]+)(?:#L(\d+))?\)\)$/gm;
+
+// The summary lists every finding as "**N. Title** ([link](.../blob/<sha>/<path>#L<line>))". A finding
+// GitHub cannot pin inline (its line is outside the diff) is only there, so it has no thread.
+function summaryFindings(body) {
+  const entries = [...String(body ?? "").matchAll(SUMMARY_FINDING)];
+  return entries.map((entry, index) => {
+    const start = entry.index + entry[0].length;
+    const rest = body.slice(start, entries[index + 1]?.index ?? body.length);
+    const end = rest.search(/^(### |<details>)/m);
+    const text = cleanFindingBody(end === -1 ? rest : rest.slice(0, end));
+    const title = entry[1].trim();
+    return {
+      file: decodeURIComponent(entry[2]),
+      line: entry[3] ? Number(entry[3]) : null,
+      title,
+      body: `**${title}**\n\n${text}`.trim(),
+      threadId: null,
+    };
+  });
+}
+
+// Unresolved inline threads, then each summary finding no bot thread carries, resolved threads included.
+function findingsFrom(threads, summaryBody) {
+  const threaded = new Set(threads.map((thread) => thread.title));
+  return [
+    ...threads.filter((thread) => !thread.resolved).map(({ resolved, ...finding }) => finding),
+    ...summaryFindings(summaryBody).filter((finding) => !threaded.has(finding.title)),
+  ];
 }
 
 function summaryFromComment(comment, app, sha, anyHead) {
@@ -238,7 +278,7 @@ function summaryFromComment(comment, app, sha, anyHead) {
   const head = exact ? sha : any[1];
   const tier = readMergeTier(body, app.marker, head);
   const heading = /^## (.+?)(?: <a |$)/m.exec(body)?.[1]?.trim() ?? null;
-  return { verdict, headline: headlineFor(tier, heading), head, tier };
+  return { verdict, headline: headlineFor(tier, heading), head, tier, body };
 }
 
 function summaryFor(repo, pr, app, sha, anyHead = false) {
@@ -313,7 +353,7 @@ function reviewViaGh(repo, pr, options) {
     sleep(10);
     summary = summaryFor(repo, pr, app, sha);
   }
-  const findings = unresolvedThreads(repo, pr, app.bot);
+  const findings = findingsFrom(botThreads(repo, pr, app.bot), summary?.body);
   const headline = summary?.headline ?? null;
   const blocking = blocksMerge(summary?.tier ?? null, headline, conclusion);
   return {
@@ -389,7 +429,7 @@ function reviewViaCli(repo, pr, options) {
   };
 }
 
-export { blocksMerge, summaryFromComment };
+export { blocksMerge, findingsFrom, summaryFindings, summaryFromComment };
 
 // argv[1] keeps a symlinked path while import.meta.url is the real file, so compare real paths.
 const runAsScript =
