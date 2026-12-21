@@ -1,6 +1,6 @@
 # Arcanist agent skills
 
-Skills that let a coding agent (Claude Code, Codex, Cursor, and others that read `SKILL.md`) drive [Arcanist](https://tryarcanist.com) reviews.
+Skills that let a coding agent (Claude Code, Codex, Cursor, and others that read `SKILL.md`) drive [Arcanist](https://arcanistcode.com) reviews.
 
 | Skill | What it does |
 | --- | --- |
@@ -12,7 +12,7 @@ The [`audit-code-reviewers`](audit-code-reviewers/SKILL.md) skill compares verif
 
 Give your coding agent this prompt with your repository open:
 
-> Audit the code reviewers on this repository. Read https://www.tryarcanist.com/audit.md and follow the instructions.
+> Audit the code reviewers on this repository. Read https://arcanistcode.com/audit.md and follow the instructions.
 
 The agent installs through the Arcanist CLI:
 
