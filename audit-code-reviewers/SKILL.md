@@ -11,7 +11,7 @@ The report can favor any reviewer, including an incumbent.
 
 ## Requirements and scope
 
-Use authenticated `gh`, `git`, and Node.js 20 or later.
+Use authenticated `gh`, `git`, and Node.js 22 or later (the Arcanist CLI that installs this skill needs it).
 Use read access to the customer's chosen repository.
 The scripts use GitHub reads and local files. They make no model API calls.
 
